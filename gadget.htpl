@@ -1,0 +1,256 @@
+<htpl>
+  <!-- csv gadget 0.1.0 — CSV parse and stringify, pure HTPL.
+       Public API:
+         parse_rows(text: string) -> array
+           Parse CSV text into an array of rows; each row is an array of
+           strings. Character-by-character state machine: a field that
+           starts with '"' is quoted and may contain commas, newlines and
+           '""' escapes (a doubled quote inside a quoted field is one
+           literal quote); a quote in the middle of an unquoted field is
+           literal. '\r' is stripped, so '\r\n' and '\n' both end a row.
+           A trailing newline does not produce an extra row; an empty
+           string parses to []. An unterminated quoted field is read
+           leniently (its content is kept, no error).
+         parse(text: string) -> array
+           Like parse_rows, but the first row is headers and each later
+           row becomes an object mapping header -> value. A row shorter
+           than the headers gets null for the missing values; extra
+           values are ignored. Empty text, or headers only, gives [].
+           All values are strings (CSV has no other types).
+         stringify(rows: array) -> string
+           Rows (arrays) back to CSV text, one row per line, with a
+           trailing newline when there is at least one row ('' for no
+           rows). A field is quoted when it contains a comma, a quote, a
+           newline or a carriage return; quotes inside are doubled. Null
+           fields become empty; other non-string values are stringified
+           with str().
+         stringify_objects(objs: array, headers: array) -> string
+           Objects to CSV text: the header row first, then one row per
+           object in headers order. A missing key becomes an empty field.
+           Behaviour fix 2026-11-23 (Phase 20): the row-building loop
+           used to call obj_row(objs[i], headers), which moved
+           `headers` on the first row and failed for 2+ rows ("use of
+           moved value 'headers'"); the loop is now inlined here so
+           headers is only read by index and obj_row is kept as a
+           single-row helper. Version stays 0.1.0.
+         json_escape(s: string) -> string
+           Escape a string for inclusion inside double quotes in JSON:
+           backslash, quote, newline, carriage return, tab.
+       Round trip: parse(stringify(rows)) == rows, and
+       parse(stringify_objects(objs, headers)) gives back the objects
+       (as string values, missing keys as ''). -->
+  <func name="json_escape" params="s: string" returns="string">
+    <var name="bs" value="chr(92)" />
+    <var name="out" value="str_replace(s, bs, bs + bs)" />
+    <assign name="out" value="str_replace(out, chr(34), bs + chr(34))" />
+    <assign name="out" value="str_replace(out, chr(10), bs + 'n')" />
+    <assign name="out" value="str_replace(out, chr(13), bs + 'r')" />
+    <assign name="out" value="str_replace(out, chr(9), bs + 't')" />
+    <return value="out" />
+  </func>
+
+  <func name="parse_rows" params="text: string" returns="array">
+    <var name="q" value="chr(34)" />
+    <var name="rows" value="[]" />
+    <var name="row" value="[]" />
+    <var name="field" value="''" />
+    <var name="in_q" value="false" />
+    <var name="had_q" value="false" />
+    <var name="i" value="0" />
+    <var name="n" value="len(text)" />
+    <var name="c" value="''" />
+    <var name="nx" value="''" />
+    <while cond="i < n">
+      <assign name="c" value="str_slice(text, i, i + 1)" />
+      <if cond="in_q">
+        <if cond="c == q">
+          <assign name="nx" value="str_slice(text, i + 1, i + 2)" />
+          <if cond="nx == q">
+            <assign name="field" value="field + q" />
+            <assign name="i" value="i + 1" />
+          <else>
+            <assign name="in_q" value="false" />
+          </else>
+          </if>
+        <else>
+          <assign name="field" value="field + c" />
+        </else>
+        </if>
+      <elseif cond="c == q">
+        <if cond="field == ''">
+          <assign name="in_q" value="true" />
+          <assign name="had_q" value="true" />
+        <else>
+          <assign name="field" value="field + c" />
+        </else>
+        </if>
+      </elseif>
+      <elseif cond="c == ','">
+        <assign name="row" value="arr_push(row, field)" />
+        <assign name="field" value="''" />
+      </elseif>
+      <elseif cond="c == chr(10)">
+        <assign name="row" value="arr_push(row, field)" />
+        <assign name="rows" value="arr_push(rows, row)" />
+        <assign name="row" value="[]" />
+        <assign name="field" value="''" />
+        <assign name="had_q" value="false" />
+      </elseif>
+      <elseif cond="c == chr(13)">
+        <!-- carriage return is stripped; the '\n' of '\r\n' ends the row -->
+        <assign name="c" value="str_slice(c, 0)" />
+      </elseif>
+      <else>
+        <assign name="field" value="field + c" />
+      </else>
+      </if>
+      <assign name="i" value="i + 1" />
+    </while>
+    <!-- flush a final row, unless the text ended exactly on a newline
+         (then the last row was already pushed) or was empty -->
+    <if cond="len(row) > 0">
+      <assign name="row" value="arr_push(row, field)" />
+      <assign name="rows" value="arr_push(rows, row)" />
+    <elseif cond="field != ''">
+      <assign name="rows" value="arr_push(rows, arr_push(row, field))" />
+    </elseif>
+    <elseif cond="had_q">
+      <assign name="rows" value="arr_push(rows, arr_push(row, field))" />
+    </elseif>
+    </if>
+    <return value="rows" />
+  </func>
+
+  <func name="parse" params="text: string" returns="array">
+    <var name="rows" value="parse_rows(text)" />
+    <var name="out" value="[]" />
+    <if cond="len(rows) == 0">
+      <return value="out" />
+    </if>
+    <var name="headers" value="rows[0]" />
+    <var name="j" value="1" />
+    <var name="r" value="[]" />
+    <var name="js" value="''" />
+    <var name="k" value="0" />
+    <while cond="j < len(rows)">
+      <assign name="r" value="rows[j]" />
+      <assign name="js" value="'{'" />
+      <assign name="k" value="0" />
+      <while cond="k < len(headers)">
+        <if cond="k > 0">
+          <assign name="js" value="js + ', '" />
+        </if>
+        <assign name="js" value="js + chr(34) + json_escape(headers[k]) + chr(34) + ': '" />
+        <if cond="k < len(r)">
+          <assign name="js" value="js + chr(34) + json_escape(r[k]) + chr(34)" />
+        <else>
+          <assign name="js" value="js + 'null'" />
+        </else>
+        </if>
+        <assign name="k" value="k + 1" />
+      </while>
+      <assign name="out" value="arr_push(out, json_parse(js + '}'))" />
+      <assign name="j" value="j + 1" />
+    </while>
+    <return value="out" />
+  </func>
+
+  <func name="csv_quote_field" params="v: any" returns="string">
+    <var name="q" value="chr(34)" />
+    <var name="s" value="''" />
+    <if cond="type(v) == 'null'">
+      <assign name="s" value="''" />
+    <else>
+      <assign name="s" value="str(v)" />
+    </else>
+    </if>
+    <if cond="str_contains(s, ',')">
+      <return value="q + str_replace(s, q, q + q) + q" />
+    </if>
+    <if cond="str_contains(s, q)">
+      <return value="q + str_replace(s, q, q + q) + q" />
+    </if>
+    <if cond="str_contains(s, chr(10))">
+      <return value="q + str_replace(s, q, q + q) + q" />
+    </if>
+    <if cond="str_contains(s, chr(13))">
+      <return value="q + str_replace(s, q, q + q) + q" />
+    </if>
+    <return value="s" />
+  </func>
+
+  <func name="csv_row" params="row: array" returns="string">
+    <var name="out" value="''" />
+    <var name="i" value="0" />
+    <while cond="i < len(row)">
+      <if cond="i > 0">
+        <assign name="out" value="out + ','" />
+      </if>
+      <assign name="out" value="out + csv_quote_field(row[i])" />
+      <assign name="i" value="i + 1" />
+    </while>
+    <return value="out" />
+  </func>
+
+  <func name="stringify" params="rows: array" returns="string">
+    <var name="out" value="''" />
+    <var name="i" value="0" />
+    <while cond="i < len(rows)">
+      <if cond="i > 0">
+        <assign name="out" value="out + '\n'" />
+      </if>
+      <assign name="out" value="out + csv_row(rows[i])" />
+      <assign name="i" value="i + 1" />
+    </while>
+    <if cond="len(rows) > 0">
+      <assign name="out" value="out + '\n'" />
+    </if>
+    <return value="out" />
+  </func>
+
+  <func name="obj_row" params="obj: object, headers: array" returns="array">
+    <var name="row" value="[]" />
+    <var name="k" value="0" />
+    <var name="h" value="''" />
+    <while cond="k < len(headers)">
+      <assign name="h" value="headers[k]" />
+      <if cond="obj_has(obj, h)">
+        <assign name="row" value="arr_push(row, obj[h])" />
+      <else>
+        <assign name="row" value="arr_push(row, '')" />
+      </else>
+      </if>
+      <assign name="k" value="k + 1" />
+    </while>
+    <return value="row" />
+  </func>
+
+  <func name="stringify_objects" params="objs: array, headers: array" returns="string">
+    <var name="all" value="arr_push([], headers)" />
+    <var name="i" value="0" />
+    <var name="row" value="[]" />
+    <var name="k" value="0" />
+    <var name="h" value="''" />
+    <while cond="i < len(objs)">
+      <!-- row-building inlined (was obj_row(objs[i], headers)):
+           headers is read by index only, never re-passed, so it
+           survives any number of rows (SPEC §16: passing the
+           headers variable to a user function would move it). -->
+      <assign name="row" value="[]" />
+      <assign name="k" value="0" />
+      <while cond="k < len(headers)">
+        <assign name="h" value="headers[k]" />
+        <if cond="obj_has(objs[i], h)">
+          <assign name="row" value="arr_push(row, objs[i][h])" />
+        <else>
+          <assign name="row" value="arr_push(row, '')" />
+        </else>
+        </if>
+        <assign name="k" value="k + 1" />
+      </while>
+      <assign name="all" value="arr_push(all, row)" />
+      <assign name="i" value="i + 1" />
+    </while>
+    <return value="stringify(all)" />
+  </func>
+</htpl>
