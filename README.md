@@ -2,13 +2,13 @@
 
 CSV parse and stringify.
 
-Official HTPL gadget. Version 0.1.0.
+Official HTPL gadget. Version 0.1.1.
 
 ## Install
 
 ```sh
 htpl pm install csv
-htpl pm install csv@0.1.0
+htpl pm install csv@0.1.1
 ```
 
 ## Usage
@@ -27,7 +27,7 @@ htpl pm install csv@0.1.0
 
 ## Notes from the source
 
-csv gadget 0.1.0 — CSV parse and stringify, pure HTPL.
+csv gadget 0.1.1 - CSV parse and stringify, pure HTPL.
       Public API:
         parse_rows(text: string) -> array
           Parse CSV text into an array of rows; each row is an array of
@@ -60,7 +60,7 @@ csv gadget 0.1.0 — CSV parse and stringify, pure HTPL.
           `headers` on the first row and failed for 2+ rows ("use of
           moved value 'headers'"); the loop is now inlined here so
           headers is only read by index and obj_row is kept as a
-          single-row helper. Version stays 0.1.0.
+          single-row helper. Version stays 0.1.1.
         json_escape(s: string) -> string
           Escape a string for inclusion inside double quotes in JSON:
           backslash, quote, newline, carriage return, tab.
@@ -70,4 +70,4 @@ csv gadget 0.1.0 — CSV parse and stringify, pure HTPL.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MITNC-1.0. See [LICENSE](LICENSE).
