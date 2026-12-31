@@ -55,7 +55,7 @@ csv gadget 0.1.1 - CSV parse and stringify, pure HTPL.
         stringify_objects(objs: array, headers: array) -> string
           Objects to CSV text: the header row first, then one row per
           object in headers order. A missing key becomes an empty field.
-          Behaviour fix 2026-11-23 (Phase 20): the row-building loop
+          Behaviour note: the row-building loop
           used to call obj_row(objs[i], headers), which moved
           `headers` on the first row and failed for 2+ rows ("use of
           moved value 'headers'"); the loop is now inlined here so
